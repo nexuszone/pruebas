@@ -355,7 +355,7 @@
     .tabs-group { display: flex; background: var(--surface-2); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 2px; gap: 4px; width: 100%; max-width: 480px; }
     .tab-item { flex: 1; background: transparent; border: none; color: var(--text-secondary); padding: clamp(3px, 0.6vh, 6px) 6px; font-family: inherit; font-weight: 700; font-size: clamp(10px, 1.25vh, 12px); letter-spacing: 0.3px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
     #tabChat { display: none; }
-    .tab-item.active { background: rgba(255, 255, 255, 0.08); color: var(--text-primary); }
+    .tab-item.active { background: rgba(176, 38, 255, 0.22); color: var(--text-primary); box-shadow: inset 0 0 0 1px rgba(176, 38, 255, 0.55); }
 
     .tab-view-container { flex: 1; width: 100%; height: 100%; min-height: 0; position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--border-subtle); background: #08090d; }
     .view-content { width: 100%; height: 100%; display: none; }
@@ -422,48 +422,67 @@
     .peticion-user { color: var(--neon-purple); font-weight: 900; }
     .btn-delete-peticion { background: rgba(255, 77, 109, 0.15); border: 1px solid rgba(255, 77, 109, 0.4); color: #ff4d6d; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 800; cursor: pointer; }
 
+    /* CATÁLOGO CON IDENTIDAD NEON DE NEXUS ZONE */
     .catalog-container {
-      width: 100%; height: 100%; background: var(--surface-1);
+      width: 100%; height: 100%;
+      background:
+        radial-gradient(circle at 92% 6%, rgba(0, 255, 102, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 12% 95%, rgba(176, 38, 255, 0.12) 0%, transparent 48%),
+        var(--surface-1);
       padding: clamp(8px, 1.4vh, 14px); display: flex; flex-direction: column; gap: 10px; overflow: hidden;
     }
     .catalog-top-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; flex-shrink: 0; }
     .catalog-search-input {
-      flex: 1; min-width: 160px; background: #08090d; border: 1px solid var(--border-subtle);
+      flex: 1; min-width: 160px; background: rgba(8, 9, 13, 0.92); border: 1px solid rgba(176, 38, 255, 0.35);
       color: #fff; font-family: inherit; font-size: 13px; padding: 8px 12px; border-radius: 10px; outline: none; user-select: text;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }
-    .catalog-search-input:focus { border-color: var(--neon-green); }
+    .catalog-search-input:focus { border-color: var(--neon-green); box-shadow: 0 0 12px rgba(0, 255, 102, 0.22); }
+    .catalog-nick-pill {
+      font-size: 11px; font-weight: 800; padding: 6px 11px; border-radius: 12px;
+      background: rgba(176, 38, 255, 0.16); border: 1px solid rgba(176, 38, 255, 0.55); color: #ebd0ff;
+      cursor: pointer; white-space: nowrap; transition: background-color 0.2s, border-color 0.2s;
+    }
+    .catalog-nick-pill:hover { background: rgba(176, 38, 255, 0.3); border-color: var(--neon-purple); }
     .catalog-sync-pill {
-      font-size: 11px; font-weight: 800; padding: 5px 10px; border-radius: 12px;
-      background: rgba(0, 255, 102, 0.14); border: 1px solid rgba(0, 255, 102, 0.4); color: var(--neon-green);
-      display: flex; align-items: center; gap: 6px; white-space: nowrap;
+      font-size: 11px; font-weight: 800; padding: 6px 11px; border-radius: 12px;
+      background: rgba(0, 255, 102, 0.14); border: 1px solid rgba(0, 255, 102, 0.45); color: var(--neon-green);
+      display: flex; align-items: center; gap: 6px; white-space: nowrap; box-shadow: 0 0 12px rgba(0, 255, 102, 0.14);
     }
     .catalog-sync-pill.live-dj-pill {
-      background: rgba(176, 38, 255, 0.18); border-color: rgba(176, 38, 255, 0.55); color: #e2aaff;
+      background: rgba(176, 38, 255, 0.22); border-color: rgba(176, 38, 255, 0.65); color: #f0caff;
+      box-shadow: 0 0 14px rgba(176, 38, 255, 0.25);
     }
     .catalog-list-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
     .catalog-list-scroll::-webkit-scrollbar { width: 6px; }
-    .catalog-list-scroll::-webkit-scrollbar-thumb { background: rgba(0, 255, 102, 0.35); border-radius: 4px; }
+    .catalog-list-scroll::-webkit-scrollbar-thumb { background: linear-gradient(180deg, var(--neon-purple), var(--neon-green)); border-radius: 4px; }
     .track-row {
       display: flex; justify-content: space-between; align-items: center;
-      padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.06); gap: 8px;
+      padding: 8px 12px; border-radius: 10px;
+      background: linear-gradient(90deg, rgba(176, 38, 255, 0.08) 0%, rgba(12, 14, 20, 0.85) 55%, rgba(0, 255, 102, 0.05) 100%);
+      border: 1px solid rgba(176, 38, 255, 0.22); gap: 8px; transition: border-color 0.18s, transform 0.15s;
     }
+    .track-row:hover { border-color: rgba(0, 255, 102, 0.55); background: linear-gradient(90deg, rgba(176, 38, 255, 0.15) 0%, rgba(18, 20, 30, 0.92) 60%, rgba(0, 255, 102, 0.1) 100%); }
     .row-main { display: flex; align-items: center; gap: 10px; overflow: hidden; min-width: 0; flex: 1; }
-    .row-index { font-family: 'Share Tech Mono', monospace; font-size: 12px; color: var(--text-muted); min-width: 24px; }
-    .row-details { overflow: hidden; min-width: 0; }
-    .row-name { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; }
-    .row-sub { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .btn-add-queue {
-      background: rgba(0, 255, 102, 0.16); border: 1px solid rgba(0, 255, 102, 0.55); color: var(--neon-green);
-      font-family: inherit; font-weight: 800; font-size: 11px; padding: 6px 12px; border-radius: 16px;
-      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    .row-index {
+      font-family: 'Share Tech Mono', monospace; font-size: 12px; font-weight: 700;
+      color: var(--neon-green); text-shadow: 0 0 8px rgba(0, 255, 102, 0.45); min-width: 26px;
     }
-    .btn-add-queue:hover:not(:disabled) { background: rgba(0, 255, 102, 0.32); }
-    .btn-add-queue:disabled { opacity: 0.4; cursor: not-allowed; border-color: var(--border-subtle); color: var(--text-muted); }
+    .row-details { overflow: hidden; min-width: 0; }
+    .row-name { font-weight: 800; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #ffffff; }
+    .row-sub { font-size: 11px; color: #d3b2ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn-add-queue {
+      background: rgba(0, 255, 102, 0.15); border: 1px solid rgba(0, 255, 102, 0.65); color: var(--neon-green);
+      font-family: inherit; font-weight: 800; font-size: 11px; padding: 6px 12px; border-radius: 16px;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0; box-shadow: 0 0 10px rgba(0, 255, 102, 0.16);
+      transition: background-color 0.18s, color 0.18s, box-shadow 0.18s;
+    }
+    .btn-add-queue:hover:not(:disabled) { background: rgba(0, 255, 102, 0.3); color: #ffffff; box-shadow: 0 0 14px rgba(0, 255, 102, 0.45); }
+    .btn-add-queue:disabled { opacity: 0.45; cursor: not-allowed; border-color: rgba(176, 38, 255, 0.35); color: #d3b2ff; box-shadow: none; }
 
     .dj-modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(6px); z-index: 999; display: flex; align-items: center; justify-content: center; padding: 16px; opacity: 0; pointer-events: none; transition: opacity 0.22s; }
     .dj-modal-overlay.modal-active { opacity: 1; pointer-events: auto; }
-    .dj-modal-card { width: 100%; max-width: min(92vw, 540px); max-height: 90dvh; overflow-y: auto; background: #0f1118; border: 1px solid var(--neon-purple); box-shadow: 0 10px 32px rgba(0,0,0,0.95); border-radius: 22px; padding: 22px; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .dj-modal-card { width: 100%; max-width: min(92vw, 540px); max-height: 90dvh; overflow-y: auto; background: #0f1118; border: 1px solid var(--neon-purple); box-shadow: 0 10px 32px rgba(0,0,0,0.95), 0 0 22px rgba(176, 38, 255, 0.28); border-radius: 22px; padding: 22px; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; }
     .btn-close-modal { position: absolute; top: 14px; right: 14px; background: rgba(255,255,255,0.08); border: 1px solid var(--border-subtle); color: #fff; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
     .modal-dj-avatar { width: min(260px, 64vw, 34dvh); height: min(260px, 64vw, 34dvh); border-radius: 16px; object-fit: cover; border: 2.5px solid var(--neon-purple); margin: 4px auto 10px auto; }
     .modal-dj-name { font-family: 'Space Grotesk', sans-serif; font-weight: 800; color: #fff; font-size: 22px; }
@@ -474,6 +493,15 @@
     .modal-info-block { width: 100%; text-align: left; margin-bottom: 8px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); padding: 8px 12px; border-radius: 8px; }
     .modal-info-title { font-size: 13px; font-weight: 800; color: var(--neon-green); margin-bottom: 3px; }
     .modal-info-text { font-size: 13px; color: #e2e6f0; line-height: 1.45; }
+
+    .nick-modal-card { width: 100%; max-width: 410px; background: #0d0f17; border: 1.5px solid var(--neon-purple); box-shadow: 0 12px 36px rgba(0,0,0,0.95), 0 0 24px rgba(176,38,255,0.32); border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 12px; text-align: left; }
+    .nick-modal-title { font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 800; color: var(--neon-green); text-shadow: 0 0 10px rgba(0,255,102,0.35); }
+    .nick-modal-sub { font-size: 12.5px; color: var(--text-secondary); line-height: 1.45; }
+    .nick-modal-song { font-size: 12px; font-weight: 700; color: #e6c6ff; background: rgba(176,38,255,0.14); border: 1px solid rgba(176,38,255,0.38); padding: 7px 10px; border-radius: 10px; }
+    .nick-modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+    .btn-nick-cancel { background: rgba(255,255,255,0.06); border: 1px solid var(--border-subtle); color: var(--text-secondary); padding: 9px 14px; border-radius: 10px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+    .btn-nick-confirm { background: rgba(0,255,102,0.2); border: 1px solid rgba(0,255,102,0.75); color: var(--neon-green); padding: 9px 16px; border-radius: 10px; font-weight: 800; font-size: 12.5px; cursor: pointer; }
+    .nick-error { font-size: 12px; color: #ff4d6d; font-weight: 700; min-height: 16px; }
   </style>
 </head>
 <body>
@@ -655,10 +683,11 @@
           <div class="catalog-container">
             <div class="catalog-top-bar">
               <input type="text" id="catalogSearch" class="catalog-search-input" placeholder="Buscar canción en el catálogo..." autocomplete="off">
+              <button type="button" class="catalog-nick-pill" id="btnCatalogNick" title="Cambiar tu nick para pedir">Nick: Pedir</button>
               <div class="catalog-sync-pill" id="catalogSyncStatus">● AutoDJ Sincronizado</div>
             </div>
             <div class="catalog-list-scroll" id="catalogTracksList">
-              <div style="text-align:center; padding:30px; color:var(--text-muted); font-size:13px;">Cargando catálogo de canciones.json...</div>
+              <div style="text-align:center; padding:30px; color:#d3b2ff; font-size:13px;">Cargando catálogo de canciones.json...</div>
             </div>
           </div>
         </div>
@@ -734,6 +763,20 @@
     </div>
   </div>
 
+  <div class="dj-modal-overlay" id="nickModalOverlay">
+    <div class="nick-modal-card">
+      <div class="nick-modal-title">Ingresa tu Nick</div>
+      <div class="nick-modal-sub">Antes de añadir la canción a la cola del AutoDJ, escribe tu nick para que aparezca como <strong>Pedido por &lt;nick&gt;</strong>.</div>
+      <div class="nick-modal-song" id="nickModalSongLabel">Canción seleccionada</div>
+      <input type="text" id="nickModalInput" class="peticiones-input" placeholder="Ej: Castle, soytureina..." maxlength="25" autocomplete="off">
+      <div class="nick-error" id="nickModalError"></div>
+      <div class="nick-modal-actions">
+        <button type="button" class="btn-nick-cancel" id="btnNickCancel">Cancelar</button>
+        <button type="button" class="btn-nick-confirm" id="btnNickConfirm">Pedir canción</button>
+      </div>
+    </div>
+  </div>
+
   <audio id="audioSource" crossorigin="anonymous" preload="none"></audio>
 
   <script>
@@ -783,8 +826,16 @@
     const viewPeticiones = document.getElementById("viewPeticiones");
 
     const catalogSearch = document.getElementById("catalogSearch");
+    const btnCatalogNick = document.getElementById("btnCatalogNick");
     const catalogTracksList = document.getElementById("catalogTracksList");
     const catalogSyncStatus = document.getElementById("catalogSyncStatus");
+
+    const nickModalOverlay = document.getElementById("nickModalOverlay");
+    const nickModalSongLabel = document.getElementById("nickModalSongLabel");
+    const nickModalInput = document.getElementById("nickModalInput");
+    const nickModalError = document.getElementById("nickModalError");
+    const btnNickCancel = document.getElementById("btnNickCancel");
+    const btnNickConfirm = document.getElementById("btnNickConfirm");
 
     const peticionesMainHeader = document.getElementById("peticionesMainHeader");
     const reqNick = document.getElementById("reqNick");
@@ -813,6 +864,93 @@
     let autoDjPollTimer = null;
     let lastSyncedTrackKey = "";
     let chatKillTimerId = null;
+
+    let pendingSongRequest = null;
+    let pendingRequestBtn = null;
+
+    let autoplayAttempted = false;
+    let userUnlockedAudio = false;
+
+    function getSavedNick() {
+      const saved = (localStorage.getItem("nexus_requester_nick") || "").trim();
+      if (saved) return saved;
+      return (reqNick && reqNick.value.trim()) || "";
+    }
+
+    function setSavedNick(nick) {
+      const clean = (nick || "").replace(/\s+/g, " ").trim().slice(0, 25);
+      if (!clean) return "";
+      localStorage.setItem("nexus_requester_nick", clean);
+      if (reqNick) reqNick.value = clean;
+      updateNickPillLabel();
+      return clean;
+    }
+
+    function updateNickPillLabel() {
+      const nick = getSavedNick();
+      btnCatalogNick.textContent = nick ? `Nick: ${nick}` : "Nick: Pedir";
+    }
+
+    function openNickModal(song = null, btn = null) {
+      pendingSongRequest = song;
+      pendingRequestBtn = btn;
+      nickModalError.textContent = "";
+      nickModalInput.value = getSavedNick();
+      nickModalSongLabel.textContent = song
+        ? `Canción: ${song.title} — ${song.artist || "Castle Radio"}`
+        : "Configura tu nick para futuras peticiones";
+      nickModalOverlay.classList.add("modal-active");
+      setTimeout(() => nickModalInput.focus(), 40);
+    }
+
+    function closeNickModal() {
+      nickModalOverlay.classList.remove("modal-active");
+      pendingSongRequest = null;
+      pendingRequestBtn = null;
+      nickModalError.textContent = "";
+    }
+
+    btnCatalogNick.addEventListener("click", () => openNickModal(null, null));
+    btnNickCancel.addEventListener("click", closeNickModal);
+    nickModalOverlay.addEventListener("click", (e) => {
+      if (e.target === nickModalOverlay) closeNickModal();
+    });
+
+    async function confirmNickAndRequest() {
+      const cleanNick = nickModalInput.value.replace(/\s+/g, " ").trim().slice(0, 25);
+      if (!cleanNick) {
+        nickModalError.textContent = "Escribe un nick antes de pedir la canción.";
+        nickModalInput.focus();
+        return;
+      }
+      setSavedNick(cleanNick);
+      const song = pendingSongRequest;
+      const btn = pendingRequestBtn;
+      closeNickModal();
+
+      if (song) {
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = "AÑADIENDO...";
+        }
+        await requestAutoDjTrack(song, cleanNick);
+        if (btn) {
+          btn.textContent = "✓ PEDIDA";
+          setTimeout(() => {
+            btn.disabled = isLiveDjBroadcasting;
+            btn.textContent = isLiveDjBroadcasting ? "DJ EN VIVO" : "+ PEDIR";
+          }, 2000);
+        }
+      }
+    }
+
+    btnNickConfirm.addEventListener("click", confirmNickAndRequest);
+    nickModalInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        confirmNickAndRequest();
+      }
+    });
 
     function resolveAudioUrl(rawPath) {
       if (!rawPath) return "";
@@ -872,14 +1010,7 @@
       const song = CATALOG_TRACKS.find(t => String(t.id) === String(id));
       if (!song) return;
 
-      btn.disabled = true;
-      btn.textContent = "AÑADIENDO...";
-      await requestAutoDjTrack(song);
-      btn.textContent = "✓ PEDIDA";
-      setTimeout(() => {
-        btn.disabled = isLiveDjBroadcasting;
-        btn.textContent = isLiveDjBroadcasting ? "DJ EN VIVO" : "+ PEDIR";
-      }, 2000);
+      openNickModal(song, btn);
     });
 
     async function fetchAutoDjState() {
@@ -912,9 +1043,13 @@
       } catch (_) {}
     }
 
-    async function requestAutoDjTrack(song) {
+    async function requestAutoDjTrack(song, nick) {
       await fetchAutoDjState();
-      const nick = (reqNick && reqNick.value.trim()) || "Oyente";
+      const cleanNick = (nick || getSavedNick() || "").trim();
+      if (!cleanNick) {
+        openNickModal(song, null);
+        return;
+      }
       const entry = {
         id: song.id,
         title: song.title,
@@ -922,7 +1057,7 @@
         album: song.album || "",
         file: song.file,
         cover: song.cover || "",
-        requestedBy: nick,
+        requestedBy: cleanNick,
         requestedAt: Date.now()
       };
       autoDjState.queue.push(entry);
@@ -964,7 +1099,10 @@
       displayTitle.textContent = t.title;
       displayTitle.setAttribute("data-text", t.title);
       trackArtist.textContent = t.artist || "Castle Radio";
-      displayDj.textContent = t.requestedBy && t.requestedBy !== "AutoDJ" ? `Pedido por ${t.requestedBy}` : "AutoDJ Sincronizado";
+      const requester = (t.requestedBy || "").trim();
+      displayDj.textContent = requester && requester.toLowerCase() !== "autodj"
+        ? `Pedido por ${requester}`
+        : "AutoDJ Sincronizado";
       displayDj.setAttribute("data-text", displayDj.textContent);
       recalculateMarquee();
 
@@ -1036,6 +1174,48 @@
       }
     }
 
+    async function startPlaybackEngine(fromUserGesture = false) {
+      if (isPlaying) return;
+      try {
+        initWebAudioOnce();
+        if (audioCtx && audioCtx.state === "suspended") {
+          await audioCtx.resume();
+        }
+        isPlaying = true;
+        playerDeck.classList.add("is-playing");
+        playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
+        if (!eqAnimId && !document.hidden) eqAnimId = requestAnimationFrame(drawEqualizer);
+
+        if (isLiveDjBroadcasting) {
+          audio.src = STREAM_URL + "?nocache=" + Date.now();
+          await audio.play();
+        } else {
+          await fetchAutoDjState();
+          if (!autoDjState.currentTrack) await advanceAutoDjTrack();
+          else {
+            const t = autoDjState.currentTrack;
+            const expectedSec = Math.max(0, (Date.now() - autoDjState.startedAt) / 1000);
+            lastSyncedTrackKey = `${t.id}-${autoDjState.startedAt}`;
+            audio.src = resolveAudioUrl(t.file);
+            audio.currentTime = expectedSec;
+            await audio.play();
+          }
+        }
+        audio.muted = false;
+        userUnlockedAudio = true;
+      } catch (_) {
+        isPlaying = false;
+        if (eqAnimId) { cancelAnimationFrame(eqAnimId); eqAnimId = null; }
+        playerDeck.classList.remove("is-playing");
+        playIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
+        renderIdleBars();
+        if (fromUserGesture) {
+          audio.muted = false;
+          audio.play().catch(() => {});
+        }
+      }
+    }
+
     async function togglePlay() {
       if (isPlaying) {
         isPlaying = false;
@@ -1048,24 +1228,20 @@
         playIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
         renderIdleBars();
       } else {
-        initWebAudioOnce();
-        if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
-        isPlaying = true;
-        playerDeck.classList.add("is-playing");
-        playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
-        if (!eqAnimId && !document.hidden) eqAnimId = requestAnimationFrame(drawEqualizer);
-
-        if (isLiveDjBroadcasting) {
-          audio.src = STREAM_URL + "?nocache=" + Date.now();
-          audio.play().catch(() => {});
-        } else {
-          await fetchAutoDjState();
-          if (!autoDjState.currentTrack) await advanceAutoDjTrack();
-          else syncPlayerWithAutoDj();
-        }
+        userUnlockedAudio = true;
+        await startPlaybackEngine(true);
       }
     }
     btnPlay.addEventListener("click", togglePlay);
+
+    function unlockOnFirstInteraction(e) {
+      if (userUnlockedAudio || isPlaying) return;
+      if (e.target && e.target.closest("#btnPlay")) return;
+      userUnlockedAudio = true;
+      startPlaybackEngine(true);
+    }
+    document.addEventListener("pointerdown", unlockOnFirstInteraction, { passive: true });
+    document.addEventListener("keydown", unlockOnFirstInteraction, { passive: true });
 
     (function initSnowfall() {
       const snowCanvas = document.getElementById("snowCanvas");
@@ -1297,8 +1473,14 @@
     volMuteBtn.onclick = () => { volumeControl.value = 0; audio.volume = 0; };
     volMaxBtn.onclick = () => { volumeControl.value = 1; audio.volume = 1; };
 
+    updateNickPillLabel();
     renderIdleBars();
-    loadCatalog();
+    loadCatalog().then(() => {
+      if (!autoplayAttempted) {
+        autoplayAttempted = true;
+        startPlaybackEngine(false);
+      }
+    });
     startAutoDjSyncLoop();
     processDjUpdate(sonicDj ? sonicDj.textContent.trim() : "");
   </script>
