@@ -815,6 +815,8 @@
 
     const CROSSFADE_SEC = 5;
     const PRELOAD_LEAD_SEC = 10;
+    const DJ_SWITCH_DELAY_MS = 20000;
+    const MODE_CROSSFADE_SEC = 4;
 
     const audio = document.getElementById("audioSource");
     const audioNext = document.getElementById("audioSourceNext");
@@ -868,7 +870,6 @@
     const reqMsg = document.getElementById("reqMsg");
     const reqUserPass = document.getElementById("reqUserPass");
     const btnTogglePassword = document.getElementById("btnTogglePassword");
-    const eyeIcon = document.getElementById("eyeIcon");
     const peticionesFeedback = document.getElementById("peticionesFeedback");
     const btnSendRequest = document.getElementById("btnSendRequest");
     const peticionesCountdown = document.getElementById("peticionesCountdown");
@@ -891,6 +892,11 @@
     let crossfadeTargetTrack = null;
     let preloadedTrackId = "";
     let crossfadeGraceUntil = 0;
+
+    let pendingDjSwitchTimer = null;
+    let pendingTargetLiveState = null;
+    let pendingDjMeta = null;
+    let isModeSwitching = false;
 
     let djMap = {};
     let isDjAuthenticated = false;
@@ -1356,7 +1362,7 @@
     }
 
     async function preloadStandbyTrack() {
-      if (isLiveDjBroadcasting || isCrossfading) return;
+      if (isLiveDjBroadcasting || isModeSwitching || isCrossfading) return;
       const candidate = autoDjState.queue[0] || null;
       if (!candidate) return;
       const key = `${candidate.id}-${candidate.requestedAt || 0}`;
@@ -1367,7 +1373,7 @@
     }
 
     async function startSmoothCrossfade() {
-      if (isLiveDjBroadcasting || !isPlaying || isCrossfading) return;
+      if (isLiveDjBroadcasting || isModeSwitching || !isPlaying || isCrossfading) return;
       const nextTrack = await pickNextAutoDjTrack();
       if (!nextTrack) return;
 
@@ -1390,7 +1396,7 @@
       }
 
       const tick = (now) => {
-        if (!isCrossfading || !isPlaying || isLiveDjBroadcasting) {
+        if (!isCrossfading || !isPlaying || isLiveDjBroadcasting || isModeSwitching) {
           crossfadeRafId = null;
           return;
         }
@@ -1428,8 +1434,6 @@
       isCrossfading = false;
       crossfadeTargetTrack = null;
       preloadedTrackId = "";
-
-      // Evita que el polling o syncPlayerWithAutoDj reinicien activeDeck tras la mezcla
       crossfadeGraceUntil = Date.now() + 8000;
 
       if (finishedTrack) {
@@ -1444,7 +1448,7 @@
     }
 
     async function advanceAutoDjTrack() {
-      if (isLiveDjBroadcasting) return;
+      if (isLiveDjBroadcasting || isModeSwitching) return;
       cancelCrossfade(true);
       const nextTrack = await pickNextAutoDjTrack();
       if (!nextTrack) return;
@@ -1484,7 +1488,7 @@
     }
 
     function syncPlayerWithAutoDj() {
-      if (isLiveDjBroadcasting || !autoDjState.currentTrack) return;
+      if (isLiveDjBroadcasting || isModeSwitching || !autoDjState.currentTrack) return;
 
       const t = autoDjState.currentTrack;
       updateNowPlayingMeta(t);
@@ -1508,7 +1512,7 @@
 
     function handleDeckTimeUpdate(e) {
       const deck = e.currentTarget;
-      if (deck !== activeDeck || !isPlaying || isLiveDjBroadcasting) return;
+      if (deck !== activeDeck || !isPlaying || isLiveDjBroadcasting || isModeSwitching) return;
       if (!Number.isFinite(deck.duration) || deck.duration <= CROSSFADE_SEC + 2) return;
 
       const remaining = deck.duration - deck.currentTime;
@@ -1523,7 +1527,7 @@
     [audio, audioNext].forEach((deck) => {
       deck.addEventListener("timeupdate", handleDeckTimeUpdate);
       deck.addEventListener("ended", () => {
-        if (deck !== activeDeck || isLiveDjBroadcasting || !isPlaying) return;
+        if (deck !== activeDeck || isLiveDjBroadcasting || isModeSwitching || !isPlaying) return;
         if (isCrossfading) finishCrossfadeNow();
         else advanceAutoDjTrack();
       });
@@ -1532,7 +1536,7 @@
     function startAutoDjSyncLoop() {
       if (autoDjPollTimer) clearInterval(autoDjPollTimer);
       autoDjPollTimer = setInterval(async () => {
-        if (!isLiveDjBroadcasting && !isCrossfading && Date.now() >= crossfadeGraceUntil) {
+        if (!isLiveDjBroadcasting && !isModeSwitching && !isCrossfading && Date.now() >= crossfadeGraceUntil) {
           await fetchAutoDjState();
           syncPlayerWithAutoDj();
           if (viewPeticiones.classList.contains("active")) renderPeticionesList();
@@ -1540,12 +1544,16 @@
       }, 6000);
     }
 
-    function handleBroadcastModeSwitch(liveNow) {
-      if (lastLiveBroadcastingState === liveNow) return;
-      lastLiveBroadcastingState = liveNow;
+    async function runSmoothModeCrossfade(toLive, djMeta = null) {
+      if (isModeSwitching) return;
+      isModeSwitching = true;
+      cancelCrossfade(true);
 
-      if (liveNow) {
-        cancelCrossfade(true);
+      const incomingDeck = standbyDeck;
+      const outgoingDeck = activeDeck;
+
+      if (toLive) {
+        isLiveDjBroadcasting = true;
         catalogSyncStatus.textContent = "● DJ en Vivo (Catálogo bloqueado)";
         catalogSyncStatus.classList.add("live-dj-pill");
         peticionesMainHeader.textContent = "Pide tu canción al DJ";
@@ -1554,13 +1562,22 @@
         renderCatalogList(catalogSearch.value);
         fetchPeticiones();
 
+        if (djMeta) {
+          displayDj.textContent = djMeta.display;
+          displayDj.setAttribute("data-text", djMeta.display);
+          coverImg.onerror = () => { coverImg.src = DEFAULT_COVER; };
+          coverImg.src = djMeta.cover;
+          applyBackgroundCover(djMeta.cover);
+        }
+
         if (isPlaying) {
           lastSyncedTrackKey = "";
-          activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
-          setDeckGain(activeDeck, 1);
-          activeDeck.play().catch(() => {});
+          incomingDeck.src = STREAM_URL + "?nocache=" + Date.now();
+          setDeckGain(incomingDeck, 0);
+          try { await incomingDeck.play(); } catch (_) {}
         }
       } else {
+        isLiveDjBroadcasting = false;
         catalogSyncStatus.textContent = "● AutoDJ Sincronizado";
         catalogSyncStatus.classList.remove("live-dj-pill");
         peticionesMainHeader.textContent = "En AutoDJ: pide desde la pestaña Catálogo";
@@ -1569,13 +1586,110 @@
         renderCatalogList(catalogSearch.value);
         renderPeticionesList();
 
-        if (isPlaying) {
-          fetchAutoDjState().then(() => {
-            if (!autoDjState.currentTrack) advanceAutoDjTrack();
-            else syncPlayerWithAutoDj();
-          });
+        await fetchAutoDjState();
+        const track = autoDjState.currentTrack || await pickNextAutoDjTrack();
+        if (track) {
+          autoDjState.currentTrack = track;
+          updateNowPlayingMeta(track);
+          if (isPlaying) {
+            const expectedSec = Math.max(0, (Date.now() - (autoDjState.startedAt || Date.now())) / 1000);
+            lastSyncedTrackKey = `${track.id}-${autoDjState.startedAt || 0}`;
+            crossfadeGraceUntil = Date.now() + 8000;
+            incomingDeck.src = resolveAudioUrl(track.file);
+            incomingDeck.currentTime = Number.isFinite(incomingDeck.duration) && expectedSec < incomingDeck.duration - 6 ? expectedSec : 0;
+            setDeckGain(incomingDeck, 0);
+            try { await incomingDeck.play(); } catch (_) {}
+          }
         }
       }
+
+      if (!isPlaying) {
+        activeDeck = incomingDeck;
+        standbyDeck = outgoingDeck;
+        outgoingDeck.pause();
+        outgoingDeck.removeAttribute("src");
+        outgoingDeck.load();
+        setDeckGain(activeDeck, 1);
+        setDeckGain(standbyDeck, 0);
+        isModeSwitching = false;
+        return;
+      }
+
+      const startMs = performance.now();
+      await new Promise((resolve) => {
+        const step = (now) => {
+          const t = Math.min(1, (now - startMs) / 1000 / MODE_CROSSFADE_SEC);
+          setDeckGain(outgoingDeck, Math.cos(t * Math.PI * 0.5));
+          setDeckGain(incomingDeck, Math.sin(t * Math.PI * 0.5));
+          if (t < 1) requestAnimationFrame(step);
+          else resolve();
+        };
+        requestAnimationFrame(step);
+      });
+
+      activeDeck = incomingDeck;
+      standbyDeck = outgoingDeck;
+      outgoingDeck.pause();
+      outgoingDeck.removeAttribute("src");
+      outgoingDeck.load();
+      setDeckGain(activeDeck, 1);
+      setDeckGain(standbyDeck, 0);
+      isModeSwitching = false;
+    }
+
+    function scheduleBroadcastModeSwitch(liveNow, djMeta) {
+      if (lastLiveBroadcastingState === null) {
+        lastLiveBroadcastingState = liveNow;
+        if (liveNow) {
+          isLiveDjBroadcasting = true;
+          catalogSyncStatus.textContent = "● DJ en Vivo (Catálogo bloqueado)";
+          catalogSyncStatus.classList.add("live-dj-pill");
+          peticionesMainHeader.textContent = "Pide tu canción al DJ";
+          peticionesMainHeader.style.color = "var(--neon-green)";
+          checkPeticionCooldown();
+          renderCatalogList(catalogSearch.value);
+          fetchPeticiones();
+        }
+        return;
+      }
+
+      if (liveNow === lastLiveBroadcastingState && pendingTargetLiveState === null) return;
+      if (pendingTargetLiveState === liveNow && pendingDjSwitchTimer) return;
+
+      if (pendingDjSwitchTimer) {
+        clearTimeout(pendingDjSwitchTimer);
+        pendingDjSwitchTimer = null;
+      }
+
+      pendingTargetLiveState = liveNow;
+      pendingDjMeta = djMeta;
+
+      pendingDjSwitchTimer = setTimeout(async () => {
+        const target = pendingTargetLiveState;
+        const meta = pendingDjMeta;
+        pendingDjSwitchTimer = null;
+        pendingTargetLiveState = null;
+        pendingDjMeta = null;
+
+        lastLiveBroadcastingState = target;
+        await runSmoothModeCrossfade(target, meta);
+      }, DJ_SWITCH_DELAY_MS);
+    }
+
+    function processDjUpdate(rawDj) {
+      let cleanDj = (rawDj || "no dj").replace(/\s+/g, ' ').trim();
+      let lookupKey = cleanDj.toLowerCase();
+      if (!lookupKey || lookupKey === "nodj" || lookupKey.includes("no dj")) lookupKey = "no dj";
+      const isNexusDj = (lookupKey === "no dj" || lookupKey === "nexusdj" || lookupKey === "nexus dj");
+      const nextLiveState = !isNexusDj;
+
+      const info = djMap[lookupKey];
+      const djMeta = {
+        display: nextLiveState ? (info?.display || cleanDj) : "NeXusDj",
+        cover: nextLiveState ? (info?.image || `djs/${encodeURIComponent(lookupKey)}.webp`) : DEFAULT_COVER
+      };
+
+      scheduleBroadcastModeSwitch(nextLiveState, djMeta);
     }
 
     async function startPlaybackEngine(fromUserGesture = false) {
@@ -1628,6 +1742,13 @@
     async function togglePlay() {
       if (isPlaying) {
         isPlaying = false;
+        if (pendingDjSwitchTimer) {
+          clearTimeout(pendingDjSwitchTimer);
+          pendingDjSwitchTimer = null;
+        }
+        pendingTargetLiveState = null;
+        pendingDjMeta = null;
+        isModeSwitching = false;
         cancelCrossfade(true);
         if (eqAnimId) { cancelAnimationFrame(eqAnimId); eqAnimId = null; }
         audio.pause();
@@ -1762,33 +1883,6 @@
       if (window.POEMA_SEMANA.date) document.getElementById("poemaDateEl").textContent = window.POEMA_SEMANA.date;
     }
 
-    function processDjUpdate(rawDj) {
-      let cleanDj = (rawDj || "no dj").replace(/\s+/g, ' ').trim();
-      let lookupKey = cleanDj.toLowerCase();
-      if (!lookupKey || lookupKey === "nodj" || lookupKey.includes("no dj")) lookupKey = "no dj";
-      const isNexusDj = (lookupKey === "no dj" || lookupKey === "nexusdj" || lookupKey === "nexus dj");
-      isLiveDjBroadcasting = !isNexusDj;
-      handleBroadcastModeSwitch(isLiveDjBroadcasting);
-
-      if (isLiveDjBroadcasting) {
-        const info = djMap[lookupKey];
-        displayDj.textContent = info?.display || cleanDj;
-        displayDj.setAttribute("data-text", displayDj.textContent);
-        coverImg.onerror = () => { coverImg.src = DEFAULT_COVER; };
-        const djImg = info?.image || `djs/${encodeURIComponent(lookupKey)}.webp`;
-        coverImg.src = djImg;
-        applyBackgroundCover(djImg);
-      } else {
-        displayDj.textContent = "NeXusDj";
-        displayDj.setAttribute("data-text", "NeXusDj");
-        if (autoDjState.currentTrack) {
-          updateNowPlayingMeta(autoDjState.currentTrack);
-        } else {
-          coverImg.src = DEFAULT_COVER;
-          applyBackgroundCover(DEFAULT_COVER);
-        }
-      }
-    }
     if (sonicDj) {
       new MutationObserver(() => processDjUpdate(sonicDj.textContent.trim())).observe(sonicDj, { childList: true, subtree: true, characterData: true });
     }
