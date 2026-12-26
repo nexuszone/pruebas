@@ -1213,8 +1213,9 @@
 
     function resolveAudioUrl(rawPath) {
       if (!rawPath) return "";
-      if (rawPath.startsWith("http")) return rawPath;
-      const cleanPath = rawPath.replace(/^\.?\/+/, "");
+      const s = String(rawPath).trim();
+      if (s.startsWith("http://") || s.startsWith("https://")) return s;
+      const cleanPath = s.replace(/^\.?\/+/, "");
       const fullPath = cleanPath.startsWith("audio/") ? cleanPath : `audio/${cleanPath}`;
       return `${R2_BASE_URL.replace(/\/+$/, "")}/${fullPath.split("/").map(encodeURIComponent).join("/")}`;
     }
@@ -1234,14 +1235,26 @@
       try {
         const res = await fetch("canciones.json?v=" + Date.now());
         if (res.ok) {
-          CATALOG_TRACKS = await res.json();
-          renderCatalogList(catalogSearch.value);
-        } else {
-          catalogTracksList.innerHTML = `<div style="text-align:center; padding:20px; color:#ff4d6d;">No se encontró canciones.json</div>`;
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            CATALOG_TRACKS = data;
+            renderCatalogList(catalogSearch.value);
+            return;
+          }
         }
-      } catch (e) {
+        catalogTracksList.innerHTML = `<div style="text-align:center; padding:20px; color:#ff4d6d;">No se encontró canciones.json</div>`;
+      } catch (_) {
         catalogTracksList.innerHTML = `<div style="text-align:center; padding:20px; color:#ff4d6d;">Error cargando canciones.json (usa Live Server o HTTPS).</div>`;
       }
+    }
+
+    async function pickFallbackTrack() {
+      if (!CATALOG_TRACKS.length) await loadCatalog();
+      if (CATALOG_TRACKS.length > 0) {
+        const t = CATALOG_TRACKS[Math.floor(Math.random() * CATALOG_TRACKS.length)];
+        return { ...t, requestedBy: "NeXusDj" };
+      }
+      return null;
     }
 
     function renderCatalogList(filter = "") {
@@ -1369,17 +1382,13 @@
     async function pickNextAutoDjTrack() {
       await fetchAutoDjState();
       if (autoDjState.queue.length > 0) return autoDjState.queue.shift();
-      if (CATALOG_TRACKS.length > 0) {
-        const rand = CATALOG_TRACKS[Math.floor(Math.random() * CATALOG_TRACKS.length)];
-        return { ...rand, requestedBy: "NeXusDj" };
-      }
-      return null;
+      return await pickFallbackTrack();
     }
 
     async function preloadStandbyTrack() {
       if (isLiveDjBroadcasting || isModeSwitching || isCrossfading) return;
       const candidate = autoDjState.queue[0] || null;
-      if (!candidate) return;
+      if (!candidate || !candidate.file) return;
       const key = `${candidate.id}-${candidate.requestedAt || 0}`;
       if (key === preloadedTrackId) return;
       preloadedTrackId = key;
@@ -1390,7 +1399,7 @@
     async function startSmoothCrossfade() {
       if (isLiveDjBroadcasting || isModeSwitching || !isPlaying || isCrossfading) return;
       const nextTrack = await pickNextAutoDjTrack();
-      if (!nextTrack) return;
+      if (!nextTrack || !nextTrack.file) return;
 
       isCrossfading = true;
       crossfadeTargetTrack = nextTrack;
@@ -1461,7 +1470,7 @@
       if (isLiveDjBroadcasting || isModeSwitching) return;
       cancelCrossfade(true);
       const nextTrack = await pickNextAutoDjTrack();
-      if (!nextTrack) return;
+      if (!nextTrack || !nextTrack.file) return;
 
       const nowTs = Date.now();
       autoDjState.currentTrack = nextTrack;
@@ -1498,7 +1507,7 @@
     }
 
     function syncPlayerWithAutoDj() {
-      if (isLiveDjBroadcasting || isModeSwitching || !autoDjState.currentTrack) return;
+      if (isLiveDjBroadcasting || isModeSwitching || !autoDjState.currentTrack || !autoDjState.currentTrack.file) return;
 
       const t = autoDjState.currentTrack;
       updateNowPlayingMeta(t);
@@ -1562,13 +1571,15 @@
         }
         if (isLiveDjBroadcasting) {
           activeDeck.removeAttribute("crossorigin");
-          activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
+          activeDeck.src = STREAM_URL + "?t=" + Date.now();
           setDeckGain(activeDeck, 1);
           activeDeck.play().catch(() => {});
         } else {
-          await fetchAutoDjState();
-          const t = autoDjState.currentTrack || await pickNextAutoDjTrack();
-          if (t) {
+          await Promise.race([fetchAutoDjState(), new Promise((r) => setTimeout(r, 1500))]);
+          const t = (autoDjState.currentTrack && autoDjState.currentTrack.file)
+            ? autoDjState.currentTrack
+            : await pickFallbackTrack();
+          if (t && t.file) {
             autoDjState.currentTrack = t;
             updateNowPlayingMeta(t);
             const expectedSec = Math.max(0, (Date.now() - (autoDjState.startedAt || Date.now())) / 1000);
@@ -1646,7 +1657,7 @@
         if (isPlaying || userUnlockedAudio) {
           lastSyncedTrackKey = "";
           incomingDeck.removeAttribute("crossorigin");
-          incomingDeck.src = STREAM_URL + "?nocache=" + Date.now();
+          incomingDeck.src = STREAM_URL + "?t=" + Date.now();
           setDeckGain(incomingDeck, 0);
           try {
             await incomingDeck.play();
@@ -1656,9 +1667,11 @@
           }
         }
       } else {
-        await fetchAutoDjState();
-        const track = autoDjState.currentTrack || await pickNextAutoDjTrack();
-        if (track) {
+        await Promise.race([fetchAutoDjState(), new Promise((r) => setTimeout(r, 1500))]);
+        const track = (autoDjState.currentTrack && autoDjState.currentTrack.file)
+          ? autoDjState.currentTrack
+          : await pickFallbackTrack();
+        if (track && track.file) {
           autoDjState.currentTrack = track;
           updateNowPlayingMeta(track);
           if (isPlaying || userUnlockedAudio) {
@@ -1737,7 +1750,7 @@
           if (liveNow) {
             cancelCrossfade(true);
             activeDeck.removeAttribute("crossorigin");
-            activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
+            activeDeck.src = STREAM_URL + "?t=" + Date.now();
             setDeckGain(activeDeck, 1);
             activeDeck.play().catch(() => scheduleDjRecovery(1200));
           } else {
@@ -1821,30 +1834,8 @@
 
         audio.muted = false;
         audioNext.muted = false;
-        audio.volume = getMasterVolume();
-        audioNext.volume = 0;
-
-        if (isLiveDjBroadcasting) {
-          cancelCrossfade(true);
-          activeDeck.removeAttribute("crossorigin");
-          activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
-          setDeckGain(activeDeck, 1);
-          await activeDeck.play();
-        } else {
-          if (!autoDjState.currentTrack) await fetchAutoDjState();
-          if (!autoDjState.currentTrack) await advanceAutoDjTrack();
-          else {
-            const t = autoDjState.currentTrack;
-            const expectedSec = Math.max(0, (Date.now() - autoDjState.startedAt) / 1000);
-            lastSyncedTrackKey = `${t.id}-${autoDjState.startedAt}`;
-            crossfadeGraceUntil = Date.now() + 2500;
-            updateNowPlayingMeta(t);
-            activeDeck.src = resolveAudioUrl(t.file);
-            activeDeck.currentTime = Number.isFinite(activeDeck.duration) && expectedSec < activeDeck.duration - 6 ? expectedSec : 0;
-            setDeckGain(activeDeck, 1);
-            await activeDeck.play();
-          }
-        }
+        setDeckGain(activeDeck, 1);
+        setDeckGain(standbyDeck, 0);
 
         if (fromUserGesture) {
           initWebAudioOnce();
@@ -1853,12 +1844,79 @@
           }
         }
 
+        let played = false;
+
+        if (isLiveDjBroadcasting) {
+          cancelCrossfade(true);
+          activeDeck.removeAttribute("crossorigin");
+          activeDeck.src = STREAM_URL + "?t=" + Date.now();
+          activeDeck.load();
+          await activeDeck.play();
+          played = true;
+        } else {
+          if (!autoDjState.currentTrack) {
+            await Promise.race([
+              fetchAutoDjState(),
+              new Promise((r) => setTimeout(r, 1800))
+            ]);
+          }
+
+          let track = autoDjState.currentTrack;
+          if (!track || !track.file) {
+            track = await pickFallbackTrack();
+            if (track) {
+              autoDjState.currentTrack = track;
+              autoDjState.startedAt = Date.now();
+            }
+          }
+
+          if (track && track.file) {
+            cancelCrossfade(true);
+            const expectedSec = Math.max(0, (Date.now() - (autoDjState.startedAt || Date.now())) / 1000);
+            lastSyncedTrackKey = `${track.id}-${autoDjState.startedAt || 0}`;
+            crossfadeGraceUntil = Date.now() + 3000;
+            updateNowPlayingMeta(track);
+            activeDeck.src = resolveAudioUrl(track.file);
+            activeDeck.load();
+            if (Number.isFinite(activeDeck.duration) && expectedSec < activeDeck.duration - 6) {
+              activeDeck.currentTime = expectedSec;
+            }
+            await activeDeck.play();
+            played = true;
+          } else {
+            activeDeck.removeAttribute("crossorigin");
+            activeDeck.src = STREAM_URL + "?t=" + Date.now();
+            activeDeck.load();
+            await activeDeck.play();
+            played = true;
+          }
+        }
+
+        if (!played) throw new Error("No se pudo iniciar ninguna fuente de audio");
+
         isPlaying = true;
         userUnlockedAudio = true;
         playerDeck.classList.add("is-playing");
         playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
         ensureEqualizerRunning();
-      } catch (_) {
+      } catch (err) {
+        console.warn("[NeXus Play Error]", err);
+        if (fromUserGesture && !isLiveDjBroadcasting) {
+          try {
+            activeDeck.removeAttribute("crossorigin");
+            activeDeck.src = STREAM_URL + "?t=" + Date.now();
+            activeDeck.load();
+            await activeDeck.play();
+            isPlaying = true;
+            userUnlockedAudio = true;
+            playerDeck.classList.add("is-playing");
+            playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
+            ensureEqualizerRunning();
+            return;
+          } catch (streamErr) {
+            console.warn("[NeXus Stream Fallback Error]", streamErr);
+          }
+        }
         isPlaying = false;
         playerDeck.classList.remove("is-playing");
         playIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
