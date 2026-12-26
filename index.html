@@ -787,8 +787,8 @@
     </div>
   </div>
 
-  <audio id="audioSource" crossorigin="anonymous" preload="none"></audio>
-  <audio id="audioSourceNext" crossorigin="anonymous" preload="none"></audio>
+  <audio id="audioSource" preload="none"></audio>
+  <audio id="audioSourceNext" preload="none"></audio>
 
   <script>
     const STREAM_URL = "https://mars.streamerr.co/8434/stream";
@@ -879,6 +879,7 @@
     let hasResolvedInitialDjState = false;
     let lastLiveBroadcastingState = null;
     let audioCtx = null, analyser = null, masterGain = null, sourceNodeA = null, sourceNodeB = null, dataArray = null, eqAnimId = null;
+    let webAudioConnected = false;
     let lastCanvasW = 0, lastCanvasH = 0;
 
     let activeDeck = audio;
@@ -1600,6 +1601,7 @@
       if (toLive) {
         if (isPlaying || userUnlockedAudio) {
           lastSyncedTrackKey = "";
+          incomingDeck.removeAttribute("crossorigin");
           incomingDeck.src = STREAM_URL + "?nocache=" + Date.now();
           setDeckGain(incomingDeck, 0);
           try { await incomingDeck.play(); } catch (_) {}
@@ -1668,6 +1670,7 @@
         if (isPlaying || userUnlockedAudio) {
           if (liveNow) {
             cancelCrossfade(true);
+            activeDeck.removeAttribute("crossorigin");
             activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
             setDeckGain(activeDeck, 1);
             activeDeck.play().catch(() => {});
@@ -1741,22 +1744,20 @@
     }
 
     async function startPlaybackEngine(fromUserGesture = false) {
-      if (isStartingPlayback) return;
+      if (isStartingPlayback && !fromUserGesture) return;
       isStartingPlayback = true;
       try {
-        initWebAudioOnce();
-        if (audioCtx && audioCtx.state === "suspended") {
-          audioCtx.resume().catch(() => {});
-        }
-
         const rawDj = sonicDj ? sonicDj.textContent.trim() : "";
         if (rawDj) processDjUpdate(rawDj);
 
         audio.muted = false;
         audioNext.muted = false;
+        audio.volume = getMasterVolume();
+        audioNext.volume = 0;
 
         if (isLiveDjBroadcasting) {
           cancelCrossfade(true);
+          activeDeck.removeAttribute("crossorigin");
           activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
           setDeckGain(activeDeck, 1);
           await activeDeck.play();
@@ -1770,9 +1771,16 @@
             crossfadeGraceUntil = Date.now() + 2500;
             updateNowPlayingMeta(t);
             activeDeck.src = resolveAudioUrl(t.file);
-            activeDeck.currentTime = expectedSec;
+            activeDeck.currentTime = Number.isFinite(activeDeck.duration) && expectedSec < activeDeck.duration - 6 ? expectedSec : 0;
             setDeckGain(activeDeck, 1);
             await activeDeck.play();
+          }
+        }
+
+        if (fromUserGesture) {
+          initWebAudioOnce();
+          if (audioCtx && audioCtx.state === "suspended") {
+            await audioCtx.resume().catch(() => {});
           }
         }
 
@@ -1782,7 +1790,6 @@
         playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
         ensureEqualizerRunning();
       } catch (_) {
-        // Autoplay bloqueado por el navegador: no marcar como reproduciendo
         isPlaying = false;
         playerDeck.classList.remove("is-playing");
         playIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
@@ -1818,15 +1825,6 @@
       }
     }
     btnPlay.addEventListener("click", togglePlay);
-
-    function unlockOnFirstInteraction(e) {
-      if (userUnlockedAudio || isPlaying) return;
-      if (e.target && e.target.closest("#btnPlay")) return;
-      userUnlockedAudio = true;
-      startPlaybackEngine(true);
-    }
-    document.addEventListener("pointerdown", unlockOnFirstInteraction, { passive: true });
-    document.addEventListener("keydown", unlockOnFirstInteraction, { passive: true });
 
     (function initSnowfall() {
       const snowCanvas = document.getElementById("snowCanvas");
@@ -2111,6 +2109,7 @@
       if (audioCtx) return;
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
         audioCtx = new AC();
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 128;
@@ -2120,12 +2119,18 @@
         masterGain.connect(analyser);
         analyser.connect(audioCtx.destination);
 
-        sourceNodeA = audioCtx.createMediaElementSource(audio);
-        sourceNodeA.connect(masterGain);
-
-        sourceNodeB = audioCtx.createMediaElementSource(audioNext);
-        sourceNodeB.connect(masterGain);
-      } catch (_) {}
+        const currentSrc = activeDeck.currentSrc || activeDeck.src || "";
+        const isSafeCors = !currentSrc || currentSrc.includes("r2.dev") || currentSrc.startsWith(window.location.origin);
+        if (isSafeCors && !isLiveDjBroadcasting) {
+          sourceNodeA = audioCtx.createMediaElementSource(audio);
+          sourceNodeA.connect(masterGain);
+          sourceNodeB = audioCtx.createMediaElementSource(audioNext);
+          sourceNodeB.connect(masterGain);
+          webAudioConnected = true;
+        }
+      } catch (_) {
+        webAudioConnected = false;
+      }
     }
 
     function syncCanvasSize() {
@@ -2168,11 +2173,18 @@
       grad.addColorStop(1, "#00ff66");
       ctx.fillStyle = grad;
 
-      if (analyser && dataArray) {
+      if (webAudioConnected && analyser && dataArray && !isLiveDjBroadcasting) {
         analyser.getByteFrequencyData(dataArray);
         for (let i = 0; i < NUM_BARS; i++) {
           const val = dataArray[i % dataArray.length];
           const bh = Math.max(3, (val / 255) * h * 1.1);
+          ctx.fillRect(i * (bw + 3), h - bh, bw, bh);
+        }
+      } else {
+        const t = performance.now() * 0.006;
+        for (let i = 0; i < NUM_BARS; i++) {
+          const wave = (Math.sin(t + i * 0.45) * 0.5 + 0.5) * (0.35 + 0.65 * Math.abs(Math.cos(t * 0.7 - i * 0.2)));
+          const bh = Math.max(3, wave * h * 0.9);
           ctx.fillRect(i * (bw + 3), h - bh, bw, bh);
         }
       }
