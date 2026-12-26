@@ -87,8 +87,6 @@
       flex-direction: column;
     }
 
-    body.tab-paused * { animation-play-state: paused !important; }
-
     #snowCanvas {
       position: fixed;
       inset: 0;
@@ -916,6 +914,7 @@
 
     let userUnlockedAudio = false;
     let isStartingPlayback = false;
+    let resumeSnowFn = null;
 
     function buildDjMapFromStaff() {
       djMap = {};
@@ -1536,6 +1535,14 @@
         if (isCrossfading) finishCrossfadeNow();
         else advanceAutoDjTrack();
       });
+      deck.addEventListener("playing", () => {
+        if (deck === activeDeck) {
+          isPlaying = true;
+          playerDeck.classList.add("is-playing");
+          playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
+          ensureEqualizerRunning();
+        }
+      });
     });
 
     function startAutoDjSyncLoop() {
@@ -1591,7 +1598,7 @@
       applyDjUiState(toLive, djMeta);
 
       if (toLive) {
-        if (isPlaying) {
+        if (isPlaying || userUnlockedAudio) {
           lastSyncedTrackKey = "";
           incomingDeck.src = STREAM_URL + "?nocache=" + Date.now();
           setDeckGain(incomingDeck, 0);
@@ -1603,7 +1610,7 @@
         if (track) {
           autoDjState.currentTrack = track;
           updateNowPlayingMeta(track);
-          if (isPlaying) {
+          if (isPlaying || userUnlockedAudio) {
             const expectedSec = Math.max(0, (Date.now() - (autoDjState.startedAt || Date.now())) / 1000);
             lastSyncedTrackKey = `${track.id}-${autoDjState.startedAt || 0}`;
             crossfadeGraceUntil = Date.now() + 8000;
@@ -1615,7 +1622,7 @@
         }
       }
 
-      if (!isPlaying) {
+      if (!isPlaying && !userUnlockedAudio) {
         activeDeck = incomingDeck;
         standbyDeck = outgoingDeck;
         outgoingDeck.pause();
@@ -1658,7 +1665,7 @@
         hasResolvedInitialDjState = true;
         lastLiveBroadcastingState = liveNow;
         applyDjUiState(liveNow, djMeta);
-        if (isPlaying) {
+        if (isPlaying || userUnlockedAudio) {
           if (liveNow) {
             cancelCrossfade(true);
             activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
@@ -1734,20 +1741,19 @@
     }
 
     async function startPlaybackEngine(fromUserGesture = false) {
-      if (isPlaying || isStartingPlayback) return;
+      if (isStartingPlayback) return;
       isStartingPlayback = true;
       try {
         initWebAudioOnce();
         if (audioCtx && audioCtx.state === "suspended") {
           audioCtx.resume().catch(() => {});
         }
-        isPlaying = true;
-        playerDeck.classList.add("is-playing");
-        playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
-        if (!eqAnimId && !document.hidden) eqAnimId = requestAnimationFrame(drawEqualizer);
 
         const rawDj = sonicDj ? sonicDj.textContent.trim() : "";
         if (rawDj) processDjUpdate(rawDj);
+
+        audio.muted = false;
+        audioNext.muted = false;
 
         if (isLiveDjBroadcasting) {
           cancelCrossfade(true);
@@ -1769,19 +1775,18 @@
             await activeDeck.play();
           }
         }
-        audio.muted = false;
-        audioNext.muted = false;
+
+        isPlaying = true;
         userUnlockedAudio = true;
+        playerDeck.classList.add("is-playing");
+        playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
+        ensureEqualizerRunning();
       } catch (_) {
+        // Autoplay bloqueado por el navegador: no marcar como reproduciendo
         isPlaying = false;
-        if (eqAnimId) { cancelAnimationFrame(eqAnimId); eqAnimId = null; }
         playerDeck.classList.remove("is-playing");
         playIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
         renderIdleBars();
-        if (fromUserGesture) {
-          activeDeck.muted = false;
-          activeDeck.play().catch(() => {});
-        }
       } finally {
         isStartingPlayback = false;
       }
@@ -1790,6 +1795,7 @@
     async function togglePlay() {
       if (isPlaying) {
         isPlaying = false;
+        userUnlockedAudio = false;
         if (pendingDjSwitchTimer) {
           clearTimeout(pendingDjSwitchTimer);
           pendingDjSwitchTimer = null;
@@ -1837,7 +1843,6 @@
         }));
       }
       function renderSnow() {
-        if (document.hidden) { snowAnimId = null; return; }
         sCtx.clearRect(0, 0, sWidth, sHeight);
         flakes.forEach(f => {
           f.sway += 0.015; f.y += f.speedY; f.x += f.speedX + Math.sin(f.sway) * 0.25;
@@ -1847,7 +1852,11 @@
         });
         snowAnimId = requestAnimationFrame(renderSnow);
       }
-      setupSnow(); renderSnow();
+      resumeSnowFn = () => {
+        if (!snowAnimId) snowAnimId = requestAnimationFrame(renderSnow);
+      };
+      setupSnow();
+      resumeSnowFn();
       window.addEventListener("resize", setupSnow, { passive: true });
     })();
 
@@ -1888,6 +1897,8 @@
         else if (tabName === "poema") { tabPoema.classList.add("active"); viewPoema.classList.add("active"); }
         else { tabStaff.classList.add("active"); viewStaff.classList.add("active"); }
       }
+      if (resumeSnowFn) resumeSnowFn();
+      if (isPlaying) ensureEqualizerRunning();
     }
 
     tabChat.addEventListener("click", () => activateTab("chat"));
@@ -2137,8 +2148,16 @@
       for (let i = 0; i < NUM_BARS; i++) ctx.fillRect(i * (bw + 3), h - 3, bw, 3);
     }
 
+    function ensureEqualizerRunning() {
+      if (!isPlaying) return;
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      if (!eqAnimId) eqAnimId = requestAnimationFrame(drawEqualizer);
+    }
+
     function drawEqualizer() {
-      if (!isPlaying || document.hidden) { eqAnimId = null; return; }
+      if (!isPlaying) { eqAnimId = null; return; }
       eqAnimId = requestAnimationFrame(drawEqualizer);
 
       const { w, h } = syncCanvasSize();
@@ -2158,6 +2177,18 @@
         }
       }
     }
+
+    function reanimateAllVisuals() {
+      if (resumeSnowFn) resumeSnowFn();
+      if (isPlaying) ensureEqualizerRunning();
+      if (audioCtx && audioCtx.state === "suspended" && isPlaying) {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    document.addEventListener("visibilitychange", reanimateAllVisuals);
+    window.addEventListener("focus", reanimateAllVisuals);
+    window.addEventListener("pageshow", reanimateAllVisuals);
 
     volumeControl.oninput = () => applyCurrentVolumes();
     volMuteBtn.onclick = () => { volumeControl.value = 0; applyCurrentVolumes(); };
