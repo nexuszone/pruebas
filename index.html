@@ -812,8 +812,8 @@
 
     const CROSSFADE_SEC = 5;
     const PRELOAD_LEAD_SEC = 10;
-    const DJ_SWITCH_DELAY_MS = 20000;
-    const MODE_CROSSFADE_SEC = 4;
+    const DJ_SWITCH_DELAY_MS = 5000;
+    const MODE_CROSSFADE_SEC = 2.5;
 
     const audio = document.getElementById("audioSource");
     const audioNext = document.getElementById("audioSourceNext");
@@ -895,6 +895,7 @@
     let pendingTargetLiveState = null;
     let pendingDjMeta = null;
     let isModeSwitching = false;
+    let djRecoveryTimer = null;
 
     let djMap = {};
     let isDjAuthenticated = false;
@@ -1508,14 +1509,15 @@
       const trackKey = `${t.id}-${autoDjState.startedAt}`;
       const expectedSec = Math.max(0, (Date.now() - autoDjState.startedAt) / 1000);
 
-      if (trackKey !== lastSyncedTrackKey) {
+      if (trackKey !== lastSyncedTrackKey || !activeDeck.src) {
         lastSyncedTrackKey = trackKey;
         activeDeck.src = resolveAudioUrl(t.file);
-        activeDeck.currentTime = expectedSec;
+        activeDeck.currentTime = Number.isFinite(activeDeck.duration) && expectedSec < activeDeck.duration - 6 ? expectedSec : 0;
         setDeckGain(activeDeck, 1);
         activeDeck.play().catch(() => {});
-      } else if (activeDeck.readyState >= 2 && Number.isFinite(activeDeck.duration) && expectedSec < activeDeck.duration - 6 && Math.abs(activeDeck.currentTime - expectedSec) > 5) {
-        activeDeck.currentTime = expectedSec;
+      } else if (activeDeck.paused) {
+        setDeckGain(activeDeck, 1);
+        activeDeck.play().catch(() => {});
       }
     }
 
@@ -1544,7 +1546,41 @@
           ensureEqualizerRunning();
         }
       });
+      deck.addEventListener("error", () => {
+        if (deck === activeDeck && (isPlaying || userUnlockedAudio)) {
+          scheduleDjRecovery(1200);
+        }
+      });
     });
+
+    function scheduleDjRecovery(delayMs = 1500) {
+      if (djRecoveryTimer) clearTimeout(djRecoveryTimer);
+      djRecoveryTimer = setTimeout(async () => {
+        if (!isPlaying && !userUnlockedAudio) return;
+        if (audioCtx && audioCtx.state === "suspended") {
+          await audioCtx.resume().catch(() => {});
+        }
+        if (isLiveDjBroadcasting) {
+          activeDeck.removeAttribute("crossorigin");
+          activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
+          setDeckGain(activeDeck, 1);
+          activeDeck.play().catch(() => {});
+        } else {
+          await fetchAutoDjState();
+          const t = autoDjState.currentTrack || await pickNextAutoDjTrack();
+          if (t) {
+            autoDjState.currentTrack = t;
+            updateNowPlayingMeta(t);
+            const expectedSec = Math.max(0, (Date.now() - (autoDjState.startedAt || Date.now())) / 1000);
+            lastSyncedTrackKey = `${t.id}-${autoDjState.startedAt || 0}`;
+            activeDeck.src = resolveAudioUrl(t.file);
+            activeDeck.currentTime = Number.isFinite(activeDeck.duration) && expectedSec < activeDeck.duration - 6 ? expectedSec : 0;
+            setDeckGain(activeDeck, 1);
+            activeDeck.play().catch(() => {});
+          }
+        }
+      }, delayMs);
+    }
 
     function startAutoDjSyncLoop() {
       if (autoDjPollTimer) clearInterval(autoDjPollTimer);
@@ -1554,7 +1590,10 @@
           syncPlayerWithAutoDj();
           if (viewPeticiones.classList.contains("active")) renderPeticionesList();
         }
-      }, 6000);
+        if ((isPlaying || userUnlockedAudio) && !isModeSwitching && activeDeck.paused && !activeDeck.ended) {
+          scheduleDjRecovery(500);
+        }
+      }, 4000);
     }
 
     function applyDjUiState(liveNow, djMeta) {
@@ -1590,7 +1629,10 @@
     }
 
     async function runSmoothModeCrossfade(toLive, djMeta = null) {
-      if (isModeSwitching) return;
+      if (isModeSwitching) {
+        scheduleDjRecovery(1200);
+        return;
+      }
       isModeSwitching = true;
       cancelCrossfade(true);
 
@@ -1598,13 +1640,20 @@
       const outgoingDeck = activeDeck;
       applyDjUiState(toLive, djMeta);
 
+      let startedIncoming = false;
+
       if (toLive) {
         if (isPlaying || userUnlockedAudio) {
           lastSyncedTrackKey = "";
           incomingDeck.removeAttribute("crossorigin");
           incomingDeck.src = STREAM_URL + "?nocache=" + Date.now();
           setDeckGain(incomingDeck, 0);
-          try { await incomingDeck.play(); } catch (_) {}
+          try {
+            await incomingDeck.play();
+            startedIncoming = true;
+          } catch (_) {
+            startedIncoming = false;
+          }
         }
       } else {
         await fetchAutoDjState();
@@ -1619,7 +1668,12 @@
             incomingDeck.src = resolveAudioUrl(track.file);
             incomingDeck.currentTime = Number.isFinite(incomingDeck.duration) && expectedSec < incomingDeck.duration - 6 ? expectedSec : 0;
             setDeckGain(incomingDeck, 0);
-            try { await incomingDeck.play(); } catch (_) {}
+            try {
+              await incomingDeck.play();
+              startedIncoming = true;
+            } catch (_) {
+              startedIncoming = false;
+            }
           }
         }
       }
@@ -1633,6 +1687,16 @@
         setDeckGain(activeDeck, 1);
         setDeckGain(standbyDeck, 0);
         isModeSwitching = false;
+        return;
+      }
+
+      if (!startedIncoming) {
+        activeDeck = incomingDeck;
+        standbyDeck = outgoingDeck;
+        setDeckGain(activeDeck, 1);
+        setDeckGain(standbyDeck, 0);
+        isModeSwitching = false;
+        scheduleDjRecovery(800);
         return;
       }
 
@@ -1656,6 +1720,8 @@
       setDeckGain(activeDeck, 1);
       setDeckGain(standbyDeck, 0);
       isModeSwitching = false;
+
+      if (activeDeck.paused) scheduleDjRecovery(500);
     }
 
     function scheduleBroadcastModeSwitch(liveNow, djMeta, rawAvailable = true) {
@@ -1673,7 +1739,7 @@
             activeDeck.removeAttribute("crossorigin");
             activeDeck.src = STREAM_URL + "?nocache=" + Date.now();
             setDeckGain(activeDeck, 1);
-            activeDeck.play().catch(() => {});
+            activeDeck.play().catch(() => scheduleDjRecovery(1200));
           } else {
             syncPlayerWithAutoDj();
           }
@@ -1683,6 +1749,9 @@
 
       if (liveNow === lastLiveBroadcastingState && pendingTargetLiveState === null) {
         if (liveNow && djMeta) applyDjUiState(true, djMeta);
+        if ((isPlaying || userUnlockedAudio) && activeDeck.paused && !isModeSwitching) {
+          scheduleDjRecovery(800);
+        }
         return;
       }
       if (pendingTargetLiveState === liveNow && pendingDjSwitchTimer) return;
@@ -1806,6 +1875,10 @@
         if (pendingDjSwitchTimer) {
           clearTimeout(pendingDjSwitchTimer);
           pendingDjSwitchTimer = null;
+        }
+        if (djRecoveryTimer) {
+          clearTimeout(djRecoveryTimer);
+          djRecoveryTimer = null;
         }
         pendingTargetLiveState = null;
         pendingDjMeta = null;
@@ -2113,6 +2186,7 @@
         audioCtx = new AC();
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.82;
         dataArray = new Uint8Array(analyser.frequencyBinCount);
         masterGain = audioCtx.createGain();
         masterGain.gain.value = 1;
@@ -2177,7 +2251,7 @@
         analyser.getByteFrequencyData(dataArray);
         for (let i = 0; i < NUM_BARS; i++) {
           const val = dataArray[i % dataArray.length];
-          const bh = Math.max(3, (val / 255) * h * 1.1);
+          const bh = Math.max(3, (val / 255) * h * 1.15);
           ctx.fillRect(i * (bw + 3), h - bh, bw, bh);
         }
       } else {
