@@ -721,7 +721,7 @@
               <div class="peticiones-input-group">
                 <label class="peticiones-label" for="reqUserPass">Clave de Usuario:</label>
                 <div class="password-input-wrapper">
-                  <input type="password" id="reqUserPass" class="peticiones-input" placeholder="Introduce la clave">
+                  <input type="password" id="reqUserPass" class="peticiones-input" placeholder="Introduce la clave" autocomplete="current-password">
                   <button type="button" class="btn-toggle-eye" id="btnTogglePassword"><svg id="eyeIcon" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg></button>
                 </div>
               </div>
@@ -896,6 +896,7 @@
     let pendingDjMeta = null;
     let isModeSwitching = false;
     let djRecoveryTimer = null;
+    let brokenTrackRetries = 0;
 
     let djMap = {};
     let isDjAuthenticated = false;
@@ -1224,16 +1225,17 @@
       if (!rawCover) return DEFAULT_COVER;
       const s = String(rawCover).trim();
       if (!s) return DEFAULT_COVER;
-      if (s.startsWith("http") || s.startsWith("data:") || s.startsWith("./") || s.startsWith("djs/") || s.startsWith("covers/")) {
+      if (s.startsWith("http") || s.startsWith("data:") || s.startsWith("./") || s.startsWith("djs/")) {
         return s;
       }
       const clean = s.replace(/^\.?\/+/, "");
+      if (clean.startsWith("covers/")) return DEFAULT_COVER;
       return `${R2_BASE_URL.replace(/\/+$/, "")}/${clean.split("/").map(encodeURIComponent).join("/")}`;
     }
 
     async function loadCatalog() {
       try {
-        const res = await fetch("canciones.json?v=" + Date.now());
+        const res = await fetch("canciones.json?v=" + Date.now(), { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data)) {
@@ -1255,6 +1257,13 @@
         return { ...t, requestedBy: "NeXusDj" };
       }
       return null;
+    }
+
+    async function purgeBrokenAutoDjTrack() {
+      autoDjState.currentTrack = null;
+      autoDjState.startedAt = 0;
+      lastSyncedTrackKey = "";
+      await saveAutoDjState(autoDjState);
     }
 
     function renderCatalogList(filter = "") {
@@ -1320,7 +1329,7 @@
     async function fetchAutoDjState() {
       if (window.location.protocol === "file:") return null;
       try {
-        const res = await fetch(AUTODJ_NPOINT_URL + "?t=" + Date.now());
+        const res = await fetch(AUTODJ_NPOINT_URL + "?t=" + Date.now(), { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           if (data && typeof data === "object") {
@@ -1501,7 +1510,7 @@
       recalculateMarquee();
 
       const coverUrl = resolveCoverUrl(t.cover || t.artwork || "");
-      coverImg.onerror = () => { coverImg.src = DEFAULT_COVER; };
+      coverImg.onerror = () => { coverImg.onerror = null; coverImg.src = DEFAULT_COVER; };
       coverImg.src = coverUrl;
       applyBackgroundCover(coverUrl);
     }
@@ -1540,6 +1549,41 @@
       if (remaining <= CROSSFADE_SEC && !isCrossfading) startSmoothCrossfade();
     }
 
+    async function recoverFromBrokenTrack() {
+      if (isLiveDjBroadcasting) {
+        activeDeck.removeAttribute("crossorigin");
+        activeDeck.src = STREAM_URL + "?t=" + Date.now();
+        activeDeck.load();
+        await activeDeck.play().catch(() => {});
+        return;
+      }
+
+      brokenTrackRetries++;
+      if (brokenTrackRetries <= 2) {
+        await purgeBrokenAutoDjTrack();
+      }
+
+      const nextTrack = await pickFallbackTrack();
+      if (nextTrack && nextTrack.file) {
+        autoDjState.currentTrack = nextTrack;
+        autoDjState.startedAt = Date.now();
+        lastSyncedTrackKey = `${nextTrack.id}-${autoDjState.startedAt}`;
+        updateNowPlayingMeta(nextTrack);
+        activeDeck.src = resolveAudioUrl(nextTrack.file);
+        activeDeck.load();
+        try {
+          await activeDeck.play();
+          brokenTrackRetries = 0;
+          return;
+        } catch (_) {}
+      }
+
+      activeDeck.removeAttribute("crossorigin");
+      activeDeck.src = STREAM_URL + "?t=" + Date.now();
+      activeDeck.load();
+      await activeDeck.play().catch(() => {});
+    }
+
     [audio, audioNext].forEach((deck) => {
       deck.addEventListener("timeupdate", handleDeckTimeUpdate);
       deck.addEventListener("ended", () => {
@@ -1550,48 +1594,20 @@
       deck.addEventListener("playing", () => {
         if (deck === activeDeck) {
           isPlaying = true;
+          brokenTrackRetries = 0;
           playerDeck.classList.add("is-playing");
           playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
           ensureEqualizerRunning();
         }
       });
       deck.addEventListener("error", () => {
-        if (deck === activeDeck && (isPlaying || userUnlockedAudio)) {
-          scheduleDjRecovery(1200);
-        }
+        if (deck !== activeDeck || (!isPlaying && !userUnlockedAudio)) return;
+        if (djRecoveryTimer) clearTimeout(djRecoveryTimer);
+        djRecoveryTimer = setTimeout(() => {
+          recoverFromBrokenTrack().catch(() => {});
+        }, 600);
       });
     });
-
-    function scheduleDjRecovery(delayMs = 1500) {
-      if (djRecoveryTimer) clearTimeout(djRecoveryTimer);
-      djRecoveryTimer = setTimeout(async () => {
-        if (!isPlaying && !userUnlockedAudio) return;
-        if (audioCtx && audioCtx.state === "suspended") {
-          await audioCtx.resume().catch(() => {});
-        }
-        if (isLiveDjBroadcasting) {
-          activeDeck.removeAttribute("crossorigin");
-          activeDeck.src = STREAM_URL + "?t=" + Date.now();
-          setDeckGain(activeDeck, 1);
-          activeDeck.play().catch(() => {});
-        } else {
-          await Promise.race([fetchAutoDjState(), new Promise((r) => setTimeout(r, 1500))]);
-          const t = (autoDjState.currentTrack && autoDjState.currentTrack.file)
-            ? autoDjState.currentTrack
-            : await pickFallbackTrack();
-          if (t && t.file) {
-            autoDjState.currentTrack = t;
-            updateNowPlayingMeta(t);
-            const expectedSec = Math.max(0, (Date.now() - (autoDjState.startedAt || Date.now())) / 1000);
-            lastSyncedTrackKey = `${t.id}-${autoDjState.startedAt || 0}`;
-            activeDeck.src = resolveAudioUrl(t.file);
-            activeDeck.currentTime = Number.isFinite(activeDeck.duration) && expectedSec < activeDeck.duration - 6 ? expectedSec : 0;
-            setDeckGain(activeDeck, 1);
-            activeDeck.play().catch(() => {});
-          }
-        }
-      }, delayMs);
-    }
 
     function startAutoDjSyncLoop() {
       if (autoDjPollTimer) clearInterval(autoDjPollTimer);
@@ -1601,10 +1617,11 @@
           syncPlayerWithAutoDj();
           if (viewPeticiones.classList.contains("active")) renderPeticionesList();
         }
-        if ((isPlaying || userUnlockedAudio) && !isModeSwitching && activeDeck.paused && !activeDeck.ended) {
-          scheduleDjRecovery(500);
+        if ((isPlaying || userUnlockedAudio) && !isModeSwitching && activeDeck.paused && !activeDeck.ended && activeDeck.src) {
+          if (djRecoveryTimer) clearTimeout(djRecoveryTimer);
+          djRecoveryTimer = setTimeout(() => recoverFromBrokenTrack().catch(() => {}), 800);
         }
-      }, 4000);
+      }, 4500);
     }
 
     function applyDjUiState(liveNow, djMeta) {
@@ -1621,7 +1638,7 @@
           document.getElementById("djCountryName").textContent = djMeta.country || "España";
           document.getElementById("djCountryName").setAttribute("data-text", djMeta.country || "España");
           document.getElementById("djFlagImg").src = `https://flagcdn.com/24x18/${(djMeta.flag || "es").toLowerCase()}.png`;
-          coverImg.onerror = () => { coverImg.src = DEFAULT_COVER; };
+          coverImg.onerror = () => { coverImg.onerror = null; coverImg.src = DEFAULT_COVER; };
           coverImg.src = djMeta.cover;
           applyBackgroundCover(djMeta.cover);
         }
@@ -1640,10 +1657,7 @@
     }
 
     async function runSmoothModeCrossfade(toLive, djMeta = null) {
-      if (isModeSwitching) {
-        scheduleDjRecovery(1200);
-        return;
-      }
+      if (isModeSwitching) return;
       isModeSwitching = true;
       cancelCrossfade(true);
 
@@ -1709,7 +1723,7 @@
         setDeckGain(activeDeck, 1);
         setDeckGain(standbyDeck, 0);
         isModeSwitching = false;
-        scheduleDjRecovery(800);
+        await recoverFromBrokenTrack();
         return;
       }
 
@@ -1733,8 +1747,6 @@
       setDeckGain(activeDeck, 1);
       setDeckGain(standbyDeck, 0);
       isModeSwitching = false;
-
-      if (activeDeck.paused) scheduleDjRecovery(500);
     }
 
     function scheduleBroadcastModeSwitch(liveNow, djMeta, rawAvailable = true) {
@@ -1752,7 +1764,7 @@
             activeDeck.removeAttribute("crossorigin");
             activeDeck.src = STREAM_URL + "?t=" + Date.now();
             setDeckGain(activeDeck, 1);
-            activeDeck.play().catch(() => scheduleDjRecovery(1200));
+            activeDeck.play().catch(() => recoverFromBrokenTrack());
           } else {
             syncPlayerWithAutoDj();
           }
@@ -1762,9 +1774,6 @@
 
       if (liveNow === lastLiveBroadcastingState && pendingTargetLiveState === null) {
         if (liveNow && djMeta) applyDjUiState(true, djMeta);
-        if ((isPlaying || userUnlockedAudio) && activeDeck.paused && !isModeSwitching) {
-          scheduleDjRecovery(800);
-        }
         return;
       }
       if (pendingTargetLiveState === liveNow && pendingDjSwitchTimer) return;
@@ -1844,20 +1853,17 @@
           }
         }
 
-        let played = false;
-
         if (isLiveDjBroadcasting) {
           cancelCrossfade(true);
           activeDeck.removeAttribute("crossorigin");
           activeDeck.src = STREAM_URL + "?t=" + Date.now();
           activeDeck.load();
           await activeDeck.play();
-          played = true;
         } else {
           if (!autoDjState.currentTrack) {
             await Promise.race([
               fetchAutoDjState(),
-              new Promise((r) => setTimeout(r, 1800))
+              new Promise((r) => setTimeout(r, 1500))
             ]);
           }
 
@@ -1882,40 +1888,25 @@
               activeDeck.currentTime = expectedSec;
             }
             await activeDeck.play();
-            played = true;
           } else {
             activeDeck.removeAttribute("crossorigin");
             activeDeck.src = STREAM_URL + "?t=" + Date.now();
             activeDeck.load();
             await activeDeck.play();
-            played = true;
           }
         }
 
-        if (!played) throw new Error("No se pudo iniciar ninguna fuente de audio");
-
         isPlaying = true;
         userUnlockedAudio = true;
+        brokenTrackRetries = 0;
         playerDeck.classList.add("is-playing");
         playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
         ensureEqualizerRunning();
       } catch (err) {
         console.warn("[NeXus Play Error]", err);
-        if (fromUserGesture && !isLiveDjBroadcasting) {
-          try {
-            activeDeck.removeAttribute("crossorigin");
-            activeDeck.src = STREAM_URL + "?t=" + Date.now();
-            activeDeck.load();
-            await activeDeck.play();
-            isPlaying = true;
-            userUnlockedAudio = true;
-            playerDeck.classList.add("is-playing");
-            playIcon.innerHTML = `<rect x="6" y="6" width="12" height="12" rx="1.5" />`;
-            ensureEqualizerRunning();
-            return;
-          } catch (streamErr) {
-            console.warn("[NeXus Stream Fallback Error]", streamErr);
-          }
+        if (fromUserGesture) {
+          await recoverFromBrokenTrack().catch(() => {});
+          return;
         }
         isPlaying = false;
         playerDeck.classList.remove("is-playing");
@@ -1930,6 +1921,7 @@
       if (isPlaying) {
         isPlaying = false;
         userUnlockedAudio = false;
+        brokenTrackRetries = 0;
         if (pendingDjSwitchTimer) {
           clearTimeout(pendingDjSwitchTimer);
           pendingDjSwitchTimer = null;
@@ -2098,7 +2090,7 @@
 
     async function fetchPeticiones() {
       try {
-        const res = await fetch(NPOINT_URL + "?nocache=" + Date.now());
+        const res = await fetch(NPOINT_URL + "?nocache=" + Date.now(), { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           isNpointRootArray = Array.isArray(data);
@@ -2221,7 +2213,19 @@
       else if (prompt("Contraseña DJ:") === DJ_PASS) { isDjAuthenticated = true; btnDjAuthToggle.textContent = "Salir DJ"; renderPeticionesList(); }
     };
 
-    function applyBackgroundCover(url) { if (url && url !== currentCoverUrl) { currentCoverUrl = url; playerBgArt.style.backgroundImage = `url('${url}')`; } }
+    function applyBackgroundCover(url) {
+      if (!url || url === currentCoverUrl) return;
+      currentCoverUrl = url;
+      const probe = new Image();
+      probe.onload = () => {
+        playerBgArt.style.backgroundImage = `url('${url.replace(/'/g, "%27")}')`;
+      };
+      probe.onerror = () => {
+        playerBgArt.style.backgroundImage = `url('${DEFAULT_COVER}')`;
+      };
+      probe.src = url;
+    }
+
     function recalculateMarquee() {
       displayTitle.classList.remove("marquee-active");
       requestAnimationFrame(() => {

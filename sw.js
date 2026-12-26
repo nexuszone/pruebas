@@ -1,5 +1,5 @@
-// NeXus ZonE Radio - Service Worker v1.2.92
-const CACHE_NAME = 'nexuszone-cache-v1.2.92';
+// NeXus ZonE Radio - Service Worker v1.2.93
+const CACHE_NAME = 'nexuszone-cache-v1.2.93';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -12,23 +12,31 @@ const CORE_ASSETS = [
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(CORE_ASSETS.map((asset) => cache.add(asset)))
+    )
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
+    caches.keys().then((keys) =>
+      Promise.all(
         keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-      );
-    }).then(() => self.clients.claim())
+      )
+    ).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = event.request.url;
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = req.url;
   if (
+    !url.startsWith('http') ||
+    url.includes('api.npoint.io') ||
+    url.includes('r2.dev') ||
     url.includes('/stream') ||
     url.includes('streamerr.co') ||
     url.includes('itunes.apple.com') ||
@@ -40,15 +48,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (url.includes('canciones.json')) {
+    event.respondWith(
+      fetch(req, { cache: 'no-store' }).catch(() => caches.match(req))
+    );
+    return;
+  }
+
   event.respondWith(
-    fetch(event.request)
+    fetch(req)
       .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
           const responseClone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
+          caches.open(CACHE_NAME)
+            .then((cache) => cache.put(req, responseClone))
+            .catch(() => {});
         }
         return networkResponse;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.match(req))
   );
 });
